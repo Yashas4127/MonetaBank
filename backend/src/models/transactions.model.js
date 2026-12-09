@@ -2,17 +2,43 @@ const mongoose = require("mongoose")
 
 
 const transactionSchema = new mongoose.Schema({
+    type: {
+        type: String,
+        enum: {
+            values: [
+                "INITIAL_DEPOSIT",
+                "LOAN_DISBURSEMENT",
+                "LOAN_REPAYMENT",
+                "DEPOSIT",
+                "WITHDRAWAL",
+                "TRANSFER"
+            ],
+            message: "Invalid transaction type"
+        },
+        default: "TRANSFER",
+        index: true
+    },
     fromAccount: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "account",
-        required: [ true, "Transaction must be associated with a from account" ],
+        default: null,
         index: true
     },
     toAccount: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "account",
-        required: [ true, "Transaction must be associated with a to account" ],
+        default: null,
         index: true
+    },
+    loanId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "loan",
+        default: null,
+        index: true
+    },
+    isSimulated: {
+        type: Boolean,
+        default: false
     },
     status: {
         type: String,
@@ -41,6 +67,26 @@ const transactionSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true
+})
+
+transactionSchema.pre("validate", function () {
+    const type = this.type || "TRANSFER"
+    if (type === "TRANSFER") {
+        if (!this.fromAccount) {
+            this.invalidate("fromAccount", "Transaction must be associated with a from account")
+        }
+        if (!this.toAccount) {
+            this.invalidate("toAccount", "Transaction must be associated with a to account")
+        }
+    } else if (["INITIAL_DEPOSIT", "DEPOSIT", "LOAN_DISBURSEMENT"].includes(type)) {
+        if (!this.toAccount) {
+            this.invalidate("toAccount", "Credit transaction must be associated with a destination account")
+        }
+    } else if (["LOAN_REPAYMENT", "WITHDRAWAL"].includes(type)) {
+        if (!this.fromAccount) {
+            this.invalidate("fromAccount", "Debit transaction must be associated with a source account")
+        }
+    }
 })
 
 const transactionModel = mongoose.model("transaction", transactionSchema)

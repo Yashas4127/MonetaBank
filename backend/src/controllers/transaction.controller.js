@@ -3,6 +3,7 @@ const ledgerModel = require("../models/ledger.model")
 const accountModel = require("../models/account.model")
 const emailService = require("../services/email.services")
 const mongoose = require("mongoose")
+const { toPaise, fromPaise, hasAtMostTwoDecimals } = require("../utils/money")
 
 /**
  * - Create a new transaction
@@ -21,7 +22,9 @@ const mongoose = require("mongoose")
 
 async function createTransaction(req, res) {
     const { fromAccount, toAccount, recipientAccountNumber, idempotencyKey, description } = req.body
-    const amount = Number(req.body.amount)
+    const rawAmount = req.body.amount
+    const amountPaise = toPaise(rawAmount)
+    const amount = fromPaise(amountPaise)
     if (recipientAccountNumber !== undefined &&
         (typeof recipientAccountNumber !== "string" || recipientAccountNumber.length > 32)) {
         return res.status(400).json({ message: "Recipient account number must be text of at most 32 characters" })
@@ -29,7 +32,7 @@ async function createTransaction(req, res) {
     const recipientNumber = recipientAccountNumber?.trim()
     if (!mongoose.isValidObjectId(fromAccount) ||
         (!recipientNumber && !mongoose.isValidObjectId(toAccount)) ||
-        !Number.isFinite(amount) || amount <= 0 ||
+        !Number.isFinite(Number(rawAmount)) || !hasAtMostTwoDecimals(rawAmount) || amountPaise <= 0 ||
         typeof idempotencyKey !== "string" || !idempotencyKey.trim() ||
         idempotencyKey.length > 128) {
         return res.status(400).json({
@@ -57,7 +60,7 @@ async function createTransaction(req, res) {
 
     const existingTransaction = await transactionModel.findOne({ idempotencyKey: idempotencyKey.trim() })
     if (existingTransaction) {
-        if (!existingTransaction.fromAccount.equals(fromUserAccount._id)) {
+        if (!existingTransaction.fromAccount || !existingTransaction.fromAccount.equals(fromUserAccount._id)) {
             return res.status(409).json({ message: "This idempotency key belongs to another transfer" })
         }
         return res.status(200).json({
@@ -92,10 +95,11 @@ async function createTransaction(req, res) {
             }
 
             const balance = await fromUserAccount.getBalance(session)
-            if (balance < amount) {
+            if (toPaise(balance) < amountPaise) {
                 throw new Error("Insufficient funds")
             }
             transaction = (await transactionModel.create([{
+                type: "TRANSFER",
                 fromAccount: fromUserAccount._id,
                 toAccount: toUserAccount._id,
                 amount,
@@ -152,6 +156,17 @@ async function getUserTransactions(req, res) {
         }
         filter.status = req.query.status
     }
+    if (req.query.type) {
+        const validTypes = ["INITIAL_DEPOSIT", "LOAN_DISBURSEMENT", "LOAN_REPAYMENT", "DEPOSIT", "WITHDRAWAL", "TRANSFER"]
+        if (!validTypes.includes(req.query.type)) {
+            return res.status(400).json({ message: "Invalid transaction type filter" })
+        }
+        if (req.query.type === "TRANSFER") {
+            filter.$and = [{ $or: [{ type: "TRANSFER" }, { type: { $exists: false } }] }]
+        } else {
+            filter.type = req.query.type
+        }
+    }
     if (req.query.search) {
         if (typeof req.query.search !== "string") {
             return res.status(400).json({ message: "Search must be text" })
@@ -162,6 +177,7 @@ async function getUserTransactions(req, res) {
         transactionModel.find(filter)
             .populate("fromAccount", "accountNumber")
             .populate("toAccount", "accountNumber")
+            .populate("loanId", "loanId loanPurpose")
             .sort({ createdAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit),
@@ -170,7 +186,15 @@ async function getUserTransactions(req, res) {
     res.status(200).json({
         transactions: transactions.map(transaction => {
             const data = transaction.toObject()
-            data.direction = accountIds.some(id => id.equals(transaction.fromAccount?._id)) ? "DEBIT" : "CREDIT"
+            const txType = data.type || "TRANSFER"
+            data.type = txType
+            if (["INITIAL_DEPOSIT", "DEPOSIT", "LOAN_DISBURSEMENT"].includes(txType)) {
+                data.direction = "CREDIT"
+            } else if (["LOAN_REPAYMENT", "WITHDRAWAL"].includes(txType)) {
+                data.direction = "DEBIT"
+            } else {
+                data.direction = accountIds.some(id => id.equals(transaction.fromAccount?._id)) ? "DEBIT" : "CREDIT"
+            }
             return data
         }),
         pagination: { page, limit, total, pages: Math.ceil(total / limit) }

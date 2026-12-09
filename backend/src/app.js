@@ -1,11 +1,13 @@
 const express = require("express");
-const dns = require("dns");
+
 const cookieParser = require("cookie-parser");
 const authRouter = require("./routes/auth.routes");
 const accountRouter = require("./routes/account.routes");
 const  transactionRouter  =
     require("./routes/transaction.routes");
 const adminRouter = require("./routes/admin.routes")
+const loanRouter = require("./routes/loan.routes")
+const dns = require("dns");
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 const app = express();
@@ -39,5 +41,6 @@ app.use("/api/auth", authRouter);
 app.use("/api/accounts", accountRouter);
 app.use("/api/transactions", transactionRouter);
 app.use("/api/admin", adminRouter)
+app.use("/api/loans", loanRouter)
 
 module.exports = app;

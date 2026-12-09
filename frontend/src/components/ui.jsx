@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, LoaderCircle } from "lucide-react"
 
 export function Loading({ label = "Loading your information" }) {
@@ -46,4 +47,67 @@ export function formatMoney(value, currency = "INR") {
 export function formatDate(value, options = {}) {
   if (!value) return "—"
   return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", ...options }).format(new Date(value))
+}
+
+const TX_TYPE_LABELS = {
+  INITIAL_DEPOSIT: "Initial Deposit",
+  LOAN_DISBURSEMENT: "Loan Disbursement",
+  LOAN_REPAYMENT: "Loan Repayment",
+  DEPOSIT: "Deposit",
+  WITHDRAWAL: "Withdrawal",
+  TRANSFER: "Transfer"
+}
+
+export function TransactionTypeBadge({ type, isSimulated = false }) {
+  const txType = type || "TRANSFER"
+  const label = TX_TYPE_LABELS[txType] || txType
+  return <span className="tx-type-group">
+    <span className={`tx-type-tag tx-type-${txType.toLowerCase()}`}>{label}</span>
+    {isSimulated && <span className="demo-tag" title="Simulated demo transaction">Demo</span>}
+  </span>
+}
+
+export function DialogModal({ open, onClose, titleId, className = "", children, busy = false }) {
+  const dialogRef = useRef(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) {
+      dialog.showModal()
+    } else if (!open && dialog.open) {
+      dialog.close()
+    }
+  }, [open])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    function handleCancel(event) {
+      if (busy) {
+        event.preventDefault()
+        return
+      }
+      event.preventDefault()
+      onClose?.()
+    }
+    function handlePointerDown(event) {
+      if (busy) return
+      const rect = dialog.getBoundingClientRect()
+      const outside = event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+      if (outside) {
+        onClose?.()
+      }
+    }
+    dialog.addEventListener("cancel", handleCancel)
+    dialog.addEventListener("pointerdown", handlePointerDown)
+    return () => {
+      dialog.removeEventListener("cancel", handleCancel)
+      dialog.removeEventListener("pointerdown", handlePointerDown)
+    }
+  }, [onClose, busy])
+
+  return <dialog ref={dialogRef} className={`native-dialog detail-modal ${className}`} aria-labelledby={titleId}>
+    {children}
+  </dialog>
 }

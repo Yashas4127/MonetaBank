@@ -1,7 +1,13 @@
 const accountModel = require("../models/account.model");
 const transactionModel = require("../models/transactions.model")
+const ledgerModel = require("../models/ledger.model")
 const mongoose = require("mongoose")
+const crypto = require("crypto")
 const userModel = require("../models/user.model")
+const { toPaise, fromPaise, hasAtMostTwoDecimals } = require("../utils/money")
+
+const MIN_INITIAL_DEPOSIT_INR = 5000
+const MIN_INITIAL_DEPOSIT_PAISE = toPaise(MIN_INITIAL_DEPOSIT_INR)
 
 async function verifyCurrentPassword(userId, password) {
     if (typeof password !== "string" || !password) {
@@ -12,29 +18,121 @@ async function verifyCurrentPassword(userId, password) {
 }
 
 async function createAccountController(req, res) {
-    if (!await verifyCurrentPassword(req.user._id, req.body.password)) {
+    if (!await verifyCurrentPassword(req.user._id, req.body?.password)) {
         return res.status(401).json({ message: "Enter your current password to open an account" })
     }
-    const user = req.user;
-    let account
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        try {
-            account = await accountModel.create({
-                user: user._id,
-                accountNumber: await accountModel.generateAccountNumber()
-            })
-            break
-        } catch (error) {
-            if (error.code !== 11000 || attempt === 2) {
-                throw error
-            }
-        }
+
+    const rawDeposit = req.body?.initialDeposit
+    if (rawDeposit === undefined || rawDeposit === null || rawDeposit === "") {
+        return res.status(400).json({
+            message: "An initial deposit of at least ₹5,000 is required to open an account"
+        })
     }
 
-    res.status(201).json({
-        account
-    })
+    const depositPaise = toPaise(rawDeposit)
+    if (!Number.isFinite(Number(rawDeposit)) || !hasAtMostTwoDecimals(rawDeposit) || Number.isNaN(depositPaise)) {
+        return res.status(400).json({
+            message: "Enter a valid initial deposit amount with up to two decimal places"
+        })
+    }
 
+    if (depositPaise < MIN_INITIAL_DEPOSIT_PAISE) {
+        return res.status(400).json({
+            message: `Minimum initial deposit of ₹${MIN_INITIAL_DEPOSIT_INR.toLocaleString("en-IN")} is required to open an account`
+        })
+    }
+
+    const depositAmount = fromPaise(depositPaise)
+    const rawIdempotencyKey = req.body?.idempotencyKey
+    if (rawIdempotencyKey !== undefined && (typeof rawIdempotencyKey !== "string" || !rawIdempotencyKey.trim() || rawIdempotencyKey.length > 128)) {
+        return res.status(400).json({ message: "Invalid idempotency key" })
+    }
+    const idempotencyKey = rawIdempotencyKey?.trim() || `init-dep-${crypto.randomUUID()}`
+
+    const existingTx = await transactionModel.findOne({ idempotencyKey })
+    if (existingTx) {
+        const existingAccount = await accountModel.findOne({ _id: existingTx.toAccount, user: req.user._id })
+        if (!existingAccount) {
+            return res.status(409).json({ message: "This idempotency key has already been used" })
+        }
+        const balance = await existingAccount.getBalance()
+        return res.status(200).json({
+            message: "Account already opened with this deposit confirmation",
+            account: { ...existingAccount.toObject(), balance },
+            transaction: existingTx
+        })
+    }
+
+    const user = req.user
+    let createdAccount
+    let createdTransaction
+
+    const session = await mongoose.startSession()
+    try {
+        await session.withTransaction(async () => {
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                    const accountNumber = await accountModel.generateAccountNumber()
+                    createdAccount = (await accountModel.create([{
+                        user: user._id,
+                        accountNumber,
+                        status: "ACTIVE",
+                        currency: "INR"
+                    }], { session }))[0]
+                    break
+                } catch (error) {
+                    if (error.code !== 11000 || attempt === 2) {
+                        throw error
+                    }
+                }
+            }
+
+            createdTransaction = (await transactionModel.create([{
+                type: "INITIAL_DEPOSIT",
+                fromAccount: null,
+                toAccount: createdAccount._id,
+                amount: depositAmount,
+                status: "COMPLETED",
+                isSimulated: true,
+                description: "Simulated initial deposit (Demo - not a real payment)",
+                idempotencyKey
+            }], { session }))[0]
+
+            await ledgerModel.create([{
+                account: createdAccount._id,
+                amount: depositAmount,
+                transaction: createdTransaction._id,
+                type: "CREDIT"
+            }], { session })
+        })
+    } catch (error) {
+        if (error.code === 11000) {
+            const duplicateTx = await transactionModel.findOne({ idempotencyKey })
+            if (duplicateTx) {
+                const duplicateAccount = await accountModel.findOne({ _id: duplicateTx.toAccount, user: req.user._id })
+                if (duplicateAccount) {
+                    const balance = await duplicateAccount.getBalance()
+                    return res.status(200).json({
+                        message: "Account already opened with this deposit confirmation",
+                        account: { ...duplicateAccount.toObject(), balance },
+                        transaction: duplicateTx
+                    })
+                }
+            }
+        }
+        throw error
+    } finally {
+        await session.endSession()
+    }
+
+    const accountData = createdAccount.toObject()
+    accountData.balance = depositAmount
+
+    return res.status(201).json({
+        message: "Account opened and simulated initial deposit credited",
+        account: accountData,
+        transaction: createdTransaction
+    })
 }
 
 async function getUserAccountsController(req, res) {

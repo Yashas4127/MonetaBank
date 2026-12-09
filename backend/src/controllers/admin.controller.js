@@ -2,6 +2,7 @@ const mongoose = require("mongoose")
 const userModel = require("../models/user.model")
 const accountModel = require("../models/account.model")
 const transactionModel = require("../models/transactions.model")
+const { computeLoanStats } = require("./adminLoan.controller")
 
 function pageOptions(query) {
     const page = Math.max(1, Number.parseInt(query.page, 10) || 1)
@@ -23,7 +24,7 @@ function maskAccount(account) {
 }
 
 async function getOverview(req, res) {
-    const [customers, accounts, transactions, volume, accountStatuses, monthlyTrends, recent] = await Promise.all([
+    const [customers, accounts, transactions, volume, accountStatuses, monthlyTrends, recent, loanStats] = await Promise.all([
         userModel.countDocuments({ systemUser: { $ne: true } }),
         accountModel.countDocuments(),
         transactionModel.countDocuments(),
@@ -42,7 +43,8 @@ async function getOverview(req, res) {
         ]),
         transactionModel.find().sort({ createdAt: -1 }).limit(8)
             .populate("fromAccount", "accountNumber")
-            .populate("toAccount", "accountNumber")
+            .populate("toAccount", "accountNumber"),
+        computeLoanStats()
     ])
     res.status(200).json({
         stats: {
@@ -52,9 +54,11 @@ async function getOverview(req, res) {
             volume: volume[0]?.total || 0,
             accountStatuses
         },
+        loanStats,
         monthlyTrends,
         recentTransactions: recent.map(transaction => ({
             ...transaction.toObject(),
+            type: transaction.type || "TRANSFER",
             fromAccount: maskAccount(transaction.fromAccount),
             toAccount: maskAccount(transaction.toAccount)
         }))
@@ -150,6 +154,17 @@ async function getTransactions(req, res) {
         }
         filter.status = req.query.status
     }
+    if (req.query.type) {
+        const validTypes = ["INITIAL_DEPOSIT", "LOAN_DISBURSEMENT", "LOAN_REPAYMENT", "DEPOSIT", "WITHDRAWAL", "TRANSFER"]
+        if (typeof req.query.type !== "string" || !validTypes.includes(req.query.type)) {
+            return res.status(400).json({ message: "Invalid transaction type filter" })
+        }
+        if (req.query.type === "TRANSFER") {
+            filter.$or = [{ type: "TRANSFER" }, { type: { $exists: false } }]
+        } else {
+            filter.type = req.query.type
+        }
+    }
     if (req.query.search) {
         if (typeof req.query.search !== "string") {
             return res.status(400).json({ message: "Search must be text" })
@@ -179,7 +194,7 @@ async function getTransactions(req, res) {
     res.status(200).json({
         transactions: transactions.map(transaction => {
             const data = transaction.toObject()
-            data.type = "TRANSFER"
+            data.type = data.type || "TRANSFER"
             data.fromAccount = maskAccount(data.fromAccount)
             data.toAccount = maskAccount(data.toAccount)
             return data

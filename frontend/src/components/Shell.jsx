@@ -1,11 +1,12 @@
 import { useState } from "react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
-import { Activity, ArrowLeftRight, ArrowRight, Bell, Building2, ChevronDown, CircleHelp, CreditCard, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, X } from "lucide-react"
+import { Activity, ArrowLeftRight, ArrowRight, Bell, Building2, ChevronDown, CircleHelp, CreditCard, Landmark, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, Users, X } from "lucide-react"
 import { useAuth } from "../context/AuthContext"
 
 const customerLinks = [
   { to: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { to: "/accounts", label: "My accounts", icon: CreditCard },
+  { to: "/loans", label: "Loans & EMI", icon: Landmark },
   { to: "/transactions", label: "Transactions", icon: Activity },
   { to: "/transfer", label: "Transfer money", icon: ArrowLeftRight },
   { to: "/profile", label: "Profile & settings", icon: Settings }
@@ -14,6 +15,7 @@ const adminLinks = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/admin/customers", label: "Customers", icon: Users },
   { to: "/admin/accounts", label: "Accounts", icon: CreditCard },
+  { to: "/admin/loans", label: "Loan management", icon: Landmark },
   { to: "/admin/transactions", label: "Transactions", icon: Activity }
 ]
 

@@ -7,12 +7,14 @@ import { Loading } from "./components/ui"
 const AuthPage = lazy(() => import("./pages/AuthPage"))
 const Dashboard = lazy(() => import("./pages/CustomerPages").then(module => ({ default: module.Dashboard })))
 const AccountsPage = lazy(() => import("./pages/CustomerPages").then(module => ({ default: module.AccountsPage })))
+const LoansPage = lazy(() => import("./pages/LoansPage").then(module => ({ default: module.LoansPage })))
 const TransactionsPage = lazy(() => import("./pages/CustomerPages").then(module => ({ default: module.TransactionsPage })))
 const TransferPage = lazy(() => import("./pages/CustomerPages").then(module => ({ default: module.TransferPage })))
 const ProfilePage = lazy(() => import("./pages/CustomerPages").then(module => ({ default: module.ProfilePage })))
 const AdminOverview = lazy(() => import("./pages/AdminPages").then(module => ({ default: module.AdminOverview })))
 const AdminCustomers = lazy(() => import("./pages/AdminPages").then(module => ({ default: module.AdminCustomers })))
 const AdminAccounts = lazy(() => import("./pages/AdminPages").then(module => ({ default: module.AdminAccounts })))
+const AdminLoans = lazy(() => import("./pages/AdminLoans").then(module => ({ default: module.AdminLoans })))
 const AdminTransactions = lazy(() => import("./pages/AdminPages").then(module => ({ default: module.AdminTransactions })))
 
 function Protected({ children, admin = false }) {
@@ -46,6 +48,7 @@ export default function App() {
     <Route element={<CustomerLayout />}>
       <Route path="/dashboard" element={<Dashboard />} />
       <Route path="/accounts" element={<AccountsPage />} />
+      <Route path="/loans" element={<LoansPage />} />
       <Route path="/transactions" element={<TransactionsPage />} />
       <Route path="/transfer" element={<TransferPage />} />
       <Route path="/profile" element={<ProfilePage />} />
@@ -54,6 +57,7 @@ export default function App() {
       <Route index element={<AdminOverview />} />
       <Route path="customers" element={<AdminCustomers />} />
       <Route path="accounts" element={<AdminAccounts />} />
+      <Route path="loans" element={<AdminLoans />} />
       <Route path="transactions" element={<AdminTransactions />} />
     </Route>
     <Route path="*" element={<HomeRedirect />} />
